@@ -1,0 +1,19 @@
+{
+  "name": "ArabX Custom Source",
+  "apiVersion": 2,
+  "sources": [
+    {
+      "key": "arabx",
+      "name": "ArabX",
+      "version": "0.0.1",
+      "minAppVersion": "0.13.6",
+      "type": "video",
+      "category": "adult",
+      "file": "arabx.js",
+      "description": "阿拉伯语成人视频站，支持最高评分、热门、分类筛选、搜索与 HLS 播放",
+      "url": "<BASE_URL>/arabx.js",
+      "sha256": "dcd10ef94cfcc232ebcd7f7c97f41cf6ab827f3eecad095f8aed06e695774b7e",
+      "apiVersion": 2
+    }
+  ]
+}
