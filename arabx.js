@@ -157,32 +157,84 @@
     return { totalPages, hasNext };
   }
 
-  // Pure string unpacker for Dean Edwards p,a,c,k,e,d packer — never uses eval or Function.
-  function unpackPacker(html) {
-    const m = /eval\(function\(p,a,c,k,e,d\)\{[\s\S]*?\}\('((?:\\.|[^'\\])*)',(\d+),(\d+),'((?:\\.|[^'\\])*)'\.split\('\|'\)/.exec(
-      String(html || '')
-    );
-    if (!m) return null;
-    const payload = m[1].replace(/\\'/g, "'").replace(/\\\\/g, '\\');
-    const radix = Number(m[2]);
-    const count = Number(m[3]);
-    const keywords = m[4].split('|');
-    if (!Number.isFinite(radix) || radix < 2 || radix > 62 || !Number.isFinite(count) || count < 0 || count > 20000) {
-      return null;
-    }
-    const encode = (num) => {
-      if (num < radix) {
-        if (num < 10) return String(num);
-        if (num < 36) return String.fromCharCode(num + 87);
-        return String.fromCharCode(num + 29);
+  // Pure O(N) string unpacker for Dean Edwards p,a,c,k,e,d packer — never uses eval, Function, or backtracking regex.
+  function readQuoted(src, startIdx) {
+    const quote = src[startIdx];
+    if (quote !== "'" && quote !== '"') return null;
+    let out = '';
+    let i = startIdx + 1;
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '\\' && i + 1 < src.length) {
+        const next = src[i + 1];
+        if (next === quote || next === '\\') out += next;
+        else if (next === 'n') out += '\n';
+        else if (next === 'r') out += '\r';
+        else if (next === 't') out += '\t';
+        else out += ch + next;
+        i += 2;
+        continue;
       }
-      return encode(Math.floor(num / radix)) + encode(num % radix);
-    };
-    const dict = new Map();
-    for (let i = count - 1; i >= 0; i--) {
-      if (keywords[i]) dict.set(encode(i), keywords[i]);
+      if (ch === quote) return { value: out, end: i + 1 };
+      out += ch;
+      i++;
     }
-    return payload.replace(/\b[0-9a-zA-Z]+\b/g, (word) => (dict.has(word) ? dict.get(word) : word));
+    return null;
+  }
+
+  function unpackPacker(html) {
+    const src = String(html || '');
+    let searchFrom = 0;
+    while (searchFrom < src.length) {
+      const idx = src.indexOf('eval(function(p,a,c,k,e,d)', searchFrom);
+      if (idx < 0) return null;
+      const argsStart = src.indexOf("}('", idx);
+      const argsStartDq = src.indexOf('}("', idx);
+      const pos = argsStart >= 0 && (argsStartDq < 0 || argsStart < argsStartDq) ? argsStart + 2 : argsStartDq >= 0 ? argsStartDq + 2 : -1;
+      if (pos < 0 || pos - idx > 400) {
+        searchFrom = idx + 26;
+        continue;
+      }
+      const pRes = readQuoted(src, pos);
+      if (!pRes) {
+        searchFrom = idx + 26;
+        continue;
+      }
+      const rest = src.slice(pRes.end, pRes.end + 64);
+      const numMatch = /^\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(?=['"])/.exec(rest);
+      if (!numMatch) {
+        searchFrom = idx + 26;
+        continue;
+      }
+      const radix = Number(numMatch[1]);
+      const count = Number(numMatch[2]);
+      if (!Number.isFinite(radix) || radix < 2 || radix > 62 || !Number.isFinite(count) || count < 0 || count > 20000) {
+        searchFrom = idx + 26;
+        continue;
+      }
+      const kRes = readQuoted(src, pRes.end + numMatch[0].length);
+      if (!kRes) {
+        searchFrom = idx + 26;
+        continue;
+      }
+      const keywords = kRes.value.split('|');
+      const encode = (num) => {
+        if (num < radix) {
+          if (num < 10) return String(num);
+          if (num < 36) return String.fromCharCode(num + 87);
+          return String.fromCharCode(num + 29);
+        }
+        return encode(Math.floor(num / radix)) + encode(num % radix);
+      };
+      const dict = new Map();
+      for (let i = count - 1; i >= 0; i--) {
+        if (keywords[i]) dict.set(encode(i), keywords[i]);
+      }
+      const unpacked = pRes.value.replace(/\b[0-9a-zA-Z]+\b/g, (word) => (dict.has(word) ? dict.get(word) : word));
+      if (/\.m3u8|jwplayer|sources/i.test(unpacked)) return unpacked;
+      searchFrom = kRes.end;
+    }
+    return null;
   }
 
   function isHostIn(hostname, list) {
@@ -447,7 +499,7 @@
 
     key: 'arabx',
     name: 'ArabX',
-    version: '0.0.5',
+    version: '0.0.6',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -756,16 +808,6 @@
           },
         },
       ];
-    },
-
-    async webVideo(id) {
-      const slug = validId(id);
-      const pageUrl = `${BASE}/${encodeURIComponent(slug)}/`;
-      return {
-        url: pageUrl,
-        navigationDomains: ['www.arabx.cam', 'arabx.cam'],
-        frameDomains: ['playeriz.com', 'playiri.com'],
-      };
     },
   });
 })();
