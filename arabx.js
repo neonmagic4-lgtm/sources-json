@@ -190,21 +190,32 @@
     return list.some((d) => h === d || h.endsWith('.' + d));
   }
 
-  function extractEmbedInfo(doc) {
-    for (const iframe of doc.querySelectorAll('iframe[src]')) {
-      const src = String(iframe.getAttribute('src') || '').trim();
-      try {
-        const u = new URL(src, BASE);
-        if (u.protocol !== 'https:' || u.username || u.password || u.port) continue;
-        if (isHostIn(u.hostname, EMBED_HOSTS)) {
-          return { kind: 'hls-embed', url: u.href, origin: u.origin };
-        }
-        if (isHostIn(u.hostname, ['arabx.cam']) && /^\/embed\/\d+/i.test(u.pathname)) {
-          return { kind: 'kvs-embed', url: u.href, origin: u.origin };
-        }
-      } catch (_) {
-        /* ignore invalid iframe URL */
+  function matchEmbedUrl(src) {
+    try {
+      const u = new URL(String(src || '').trim(), BASE);
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+      if (isHostIn(u.hostname, EMBED_HOSTS)) {
+        return { kind: 'hls-embed', url: u.href, origin: u.origin };
       }
+      if (isHostIn(u.hostname, ['arabx.cam']) && /^\/embed\/\d+/i.test(u.pathname)) {
+        return { kind: 'kvs-embed', url: u.href, origin: u.origin };
+      }
+    } catch (_) {
+      /* ignore invalid iframe URL */
+    }
+    return null;
+  }
+
+  function extractEmbedInfo(doc, rawHtml) {
+    if (doc) {
+      for (const iframe of doc.querySelectorAll('iframe')) {
+        const hit = matchEmbedUrl(iframe.getAttribute('src'));
+        if (hit) return hit;
+      }
+    }
+    for (const m of String(rawHtml || '').matchAll(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+      const hit = matchEmbedUrl(m[1]);
+      if (hit) return hit;
     }
     return null;
   }
@@ -436,7 +447,7 @@
 
     key: 'arabx',
     name: 'ArabX',
-    version: '0.0.3',
+    version: '0.0.4',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -490,7 +501,7 @@
       { key: 'sort', label: '排序', type: 'select', default: '', values: SORT_OPTIONS },
     ],
 
-    async getDoc(url, opts = {}) {
+    async getRaw(url, opts = {}) {
       const r = await this.http.get(url, opts);
       if (r.status === 404) throw Park.error('NOT_FOUND', '影片不存在');
       if (!r.ok) {
@@ -499,7 +510,11 @@
       if (String(r.body || '').length > 4 * 1024 * 1024) {
         throw Park.error('PARSE', '影片页面过大');
       }
-      return Park.html.parse(r.body);
+      return String(r.body || '');
+    },
+
+    async getDoc(url, opts = {}) {
+      return Park.html.parse(await this.getRaw(url, opts));
     },
 
     async listing(path, req) {
@@ -698,11 +713,16 @@
     async videos(id) {
       const slug = validId(id);
       const pageUrl = `${BASE}/${encodeURIComponent(slug)}/`;
-      const doc = await this.getDoc(pageUrl);
+      const html = await this.getRaw(pageUrl);
+      const doc = Park.html.parse(html);
       const preferredQuality = Number(this.config.quality) || 720;
 
-      const embed = extractEmbedInfo(doc);
-      if (!embed) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+      const embed = extractEmbedInfo(doc, html);
+      if (!embed) {
+        const directKvs = extractKvsStreams(html, pageUrl, preferredQuality);
+        if (directKvs.length) return directKvs;
+        throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+      }
 
       const r = await this.http.get(embed.url, {
         headers: { Referer: pageUrl },
@@ -736,6 +756,21 @@
           },
         },
       ];
+    },
+
+    async webVideo(id) {
+      const slug = validId(id);
+      const pageUrl = `${BASE}/${encodeURIComponent(slug)}/`;
+      const html = await this.getRaw(pageUrl);
+      const doc = Park.html.parse(html);
+      const embed = extractEmbedInfo(doc, html);
+      if (!embed) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+      const host = new URL(embed.url).hostname;
+      return {
+        url: embed.url,
+        navigationDomains: [host],
+        frameDomains: [host],
+      };
     },
   });
 })();
