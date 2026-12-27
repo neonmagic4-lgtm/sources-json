@@ -8,7 +8,7 @@
   'use strict';
 
   const BASE = 'https://www.arabx.cam';
-  const EMBED_ORIGIN = 'https://playeriz.com';
+  const EMBED_HOSTS = ['playeriz.com', 'playiri.com'];
   const RESERVED_SLUGS = new Set([
     'top-rated', 'most-popular', 'latest-updates', 'categories', 'models',
     'tags', 'search', 'login', 'signup', 'logout', 'members', 'upload',
@@ -185,25 +185,28 @@
     return payload.replace(/\b[0-9a-zA-Z]+\b/g, (word) => (dict.has(word) ? dict.get(word) : word));
   }
 
-  function extractEmbedUrl(doc) {
+  function isHostIn(hostname, list) {
+    const h = String(hostname || '').toLowerCase();
+    return list.some((d) => h === d || h.endsWith('.' + d));
+  }
+
+  function extractEmbedInfo(doc) {
     for (const iframe of doc.querySelectorAll('iframe[src]')) {
       const src = String(iframe.getAttribute('src') || '').trim();
       try {
         const u = new URL(src, BASE);
-        if (
-          u.protocol === 'https:' &&
-          !u.username &&
-          !u.password &&
-          (!u.port || u.port === '443') &&
-          (u.hostname === 'playeriz.com' || u.hostname.endsWith('.playeriz.com'))
-        ) {
-          return u.href;
+        if (u.protocol !== 'https:' || u.username || u.password || u.port) continue;
+        if (isHostIn(u.hostname, EMBED_HOSTS)) {
+          return { kind: 'hls-embed', url: u.href, origin: u.origin };
+        }
+        if (isHostIn(u.hostname, ['arabx.cam']) && /^\/embed\/\d+/i.test(u.pathname)) {
+          return { kind: 'kvs-embed', url: u.href, origin: u.origin };
         }
       } catch (_) {
         /* ignore invalid iframe URL */
       }
     }
-    return '';
+    return null;
   }
 
   function extractHlsUrl(embedHtml) {
@@ -213,6 +216,43 @@
     if (!unpacked) return '';
     const m = /https:\/\/[^\s"'<>\\]+\.m3u8(?:\?[^\s"'<>\\]*)?/i.exec(unpacked);
     return m ? m[0] : '';
+  }
+
+  function parseQualityNumber(label, fallback = 480) {
+    const m = /(\d{3,4})p?/i.exec(String(label || ''));
+    return m ? Number(m[1]) : fallback;
+  }
+
+  function extractKvsStreams(html, refererUrl, preferredQuality) {
+    const text = String(html || '');
+    const pairs = [
+      ['video_alt_url2', 'video_alt_url2_text', 1080],
+      ['video_alt_url', 'video_alt_url_text', 720],
+      ['video_url', 'video_url_text', 480],
+    ];
+    const streams = [];
+    const seen = new Set();
+    for (const [urlKey, textKey, fallbackQ] of pairs) {
+      const um = new RegExp(`\\b${urlKey}\\s*:\\s*['"]([^'"]+)['"]`, 'i').exec(text);
+      if (!um) continue;
+      const rawUrl = publicUrl(um[1], BASE);
+      if (!rawUrl || seen.has(rawUrl)) continue;
+      seen.add(rawUrl);
+      const tm = new RegExp(`\\b${textKey}\\s*:\\s*['"]([^'"]+)['"]`, 'i').exec(text);
+      const rawLabel = tm ? tm[1].trim() : `${fallbackQ}p`;
+      const quality = parseQualityNumber(rawLabel, fallbackQ);
+      streams.push({
+        url: rawUrl,
+        quality,
+        label: `${quality}P`,
+        headers: { Referer: refererUrl },
+      });
+    }
+    if (!streams.length) return [];
+    streams.sort((a, b) => b.quality - a.quality);
+    const best = streams.find((s) => s.quality <= preferredQuality) || streams[0];
+    best.preferred = true;
+    return streams;
   }
 
   Park.register({
@@ -396,7 +436,7 @@
 
     key: 'arabx',
     name: 'ArabX',
-    version: '0.0.2',
+    version: '0.0.3',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -404,10 +444,10 @@
     icon: 'https://www.arabx.cam/favicon.ico',
     description: '阿拉伯语成人视频站，支持最高评分、热门、分类筛选、搜索与 HLS 播放',
     homepage: BASE,
-    domains: ['arabx.cam', 'playeriz.com'],
+    domains: ['arabx.cam', 'playeriz.com', 'playiri.com'],
     language: 'ar',
-    network: { mode: 'native', vpnHint: true },
-    media: { mode: 'native', scope: 'session', origin: EMBED_ORIGIN },
+    network: { mode: 'auto', vpnHint: true },
+    media: { mode: 'native', scope: 'session', origin: BASE },
     imageNetwork: { mode: 'browser', origin: BASE, domains: ['arabx.cam'] },
     imageHeaders: {
       Referer: BASE + '/',
@@ -657,20 +697,32 @@
 
     async videos(id) {
       const slug = validId(id);
-      const doc = await this.getDoc(`${BASE}/${encodeURIComponent(slug)}/`);
-      const embedUrl = extractEmbedUrl(doc);
-      if (!embedUrl) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+      const pageUrl = `${BASE}/${encodeURIComponent(slug)}/`;
+      const doc = await this.getDoc(pageUrl);
+      const preferredQuality = Number(this.config.quality) || 720;
 
-      const r = await this.http.get(embedUrl, {
-        headers: { Referer: BASE + '/' },
+      const embed = extractEmbedInfo(doc);
+      if (!embed) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+
+      const r = await this.http.get(embed.url, {
+        headers: { Referer: pageUrl },
       });
-      if (!r.ok || String(r.body || '').length > 2 * 1024 * 1024) {
-        throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+      if (!r.ok) {
+        throw Park.error('HTTP', '站点返回 HTTP {status}', { params: { status: r.status }, status: r.status });
       }
+      if (String(r.body || '').length > 2 * 1024 * 1024) {
+        throw Park.error('PARSE', '影片页面过大');
+      }
+
+      if (embed.kind === 'kvs-embed') {
+        const streams = extractKvsStreams(r.body, embed.url, preferredQuality);
+        if (!streams.length) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
+        return streams;
+      }
+
       const hlsUrl = extractHlsUrl(r.body);
       if (!hlsUrl) throw Park.error('UNSUPPORTED', '未找到可用的 HLS 播放地址');
 
-      const preferredQuality = Number(this.config.quality) || 720;
       return [
         {
           url: hlsUrl,
@@ -679,8 +731,8 @@
           format: 'hls',
           preferred: true,
           headers: {
-            Referer: EMBED_ORIGIN + '/',
-            Origin: EMBED_ORIGIN,
+            Referer: embed.origin + '/',
+            Origin: embed.origin,
           },
         },
       ];
