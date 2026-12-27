@@ -115,7 +115,7 @@
 
       const img = card.querySelector('img');
       const cover = publicUrl(
-        img && (img.getAttribute('data-original') || img.getAttribute('data-webp') || img.getAttribute('src'))
+        img && (img.getAttribute('data-webp') || img.getAttribute('data-original') || img.getAttribute('src'))
       );
       const duration = cleanText(card.querySelector('.duration'));
       const rating = parseRating(cleanText(card.querySelector('.rating')));
@@ -396,7 +396,7 @@
 
     key: 'arabx',
     name: 'ArabX',
-    version: '0.0.1',
+    version: '0.0.2',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -408,7 +408,12 @@
     language: 'ar',
     network: { mode: 'native', vpnHint: true },
     media: { mode: 'native', scope: 'session', origin: EMBED_ORIGIN },
-    imageHeaders: { Referer: BASE + '/' },
+    imageNetwork: { mode: 'browser', origin: BASE, domains: ['arabx.cam'] },
+    imageHeaders: {
+      Referer: BASE + '/',
+      Accept: 'image/webp,image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    },
     linkPatterns: ['(?:www\\.)?arabx\\.cam/([^/?#]+)/?(?:[?#]|$)'],
 
     settings: [
@@ -558,8 +563,12 @@
       const ogImg = doc.querySelector('meta[property="og:image"]');
       if (ogImg) cover = publicUrl(ogImg.getAttribute('content'));
       if (!cover) {
-        const firstShot = doc.querySelector('#tab_screenshots img[data-original], #tab_screenshots img[src]');
-        if (firstShot) cover = publicUrl(firstShot.getAttribute('data-original') || firstShot.getAttribute('src'));
+        const firstShot = doc.querySelector('#tab_screenshots img[data-webp], #tab_screenshots img[data-original], #tab_screenshots img[src]');
+        if (firstShot) {
+          cover = publicUrl(
+            firstShot.getAttribute('data-webp') || firstShot.getAttribute('data-original') || firstShot.getAttribute('src')
+          );
+        }
       }
 
       const ratingText = cleanText(doc.querySelector('.rating-container .voters, .rating .voters'));
