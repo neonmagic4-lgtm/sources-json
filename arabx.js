@@ -447,7 +447,7 @@
 
     key: 'arabx',
     name: 'ArabX',
-    version: '0.0.4',
+    version: '0.0.5',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -725,7 +725,7 @@
       }
 
       const r = await this.http.get(embed.url, {
-        headers: { Referer: pageUrl },
+        headers: { Referer: BASE + '/' },
       });
       if (!r.ok) {
         throw Park.error('HTTP', '站点返回 HTTP {status}', { params: { status: r.status }, status: r.status });
@@ -761,15 +761,10 @@
     async webVideo(id) {
       const slug = validId(id);
       const pageUrl = `${BASE}/${encodeURIComponent(slug)}/`;
-      const html = await this.getRaw(pageUrl);
-      const doc = Park.html.parse(html);
-      const embed = extractEmbedInfo(doc, html);
-      if (!embed) throw Park.error('UNSUPPORTED', '播放线路暂不可用');
-      const host = new URL(embed.url).hostname;
       return {
-        url: embed.url,
-        navigationDomains: [host],
-        frameDomains: [host],
+        url: pageUrl,
+        navigationDomains: ['www.arabx.cam', 'arabx.cam'],
+        frameDomains: ['playeriz.com', 'playiri.com'],
       };
     },
   });
