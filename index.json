@@ -11,7 +11,7 @@
       "category": "adult",
       "file": "arabx.js",
       "description": "阿拉伯语成人视频站，支持最高评分、热门、分类筛选、搜索与 HLS 播放",
-      "url": "https://raw.githubusercontent.com/neonmagic4-lgtm/sources-json/main/arabx.js",
+      "url": "https://raw.githubusercontent.com/neonmagic4-lgtm/sources-json/refs/heads/main/arabx.js",
       "sha256": "8d2f9f6fdaf5caad83b90f6eda77f07f12ff91ffa5845ae476aa6696a96b3fbe",
       "apiVersion": 2
     }
