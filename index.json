@@ -5,14 +5,14 @@
     {
       "key": "arabx",
       "name": "ArabX",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "minAppVersion": "0.13.6",
       "type": "video",
       "category": "adult",
       "file": "arabx.js",
       "description": "阿拉伯语成人视频站，支持最高评分、热门、分类筛选、搜索与 HLS 播放",
       "url": "https://raw.githubusercontent.com/neonmagic4-lgtm/sources-json/main/arabx.js",
-      "sha256": "84dff90156e325574db8fd2302937dd77d27d659941415ddaf7af58eddf89eae",
+      "sha256": "a0a965f24dd0fa89938cf1f867186500e7839a0089c34dbb15762726c8c2be1e",
       "apiVersion": 2
     }
   ]
